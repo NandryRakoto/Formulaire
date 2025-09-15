@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Formulaire multi-étapes (Validation & Majoration)</title>
+<style>
+  :root{--bg:#0f1724;--card:#0b1220;--accent:#06b6d4;--muted:#94a3b8;--ok:#10b981;--err:#ef4444}
+  *{box-sizing:border-box;font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial}
+  body{background:linear-gradient(180deg,#071124 0%, #071633 100%);color:#e6eef6;margin:0;padding:20px;min-height:100vh;display:flex;align-items:center;justify-content:center}
+  .container{width:100%;max-width:920px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:12px;padding:22px;box-shadow:0 10px 30px rgba(2,6,23,0.8)}
+  h1{margin:0 0 8px;font-size:20px}
+  p.lead{margin:0 0 18px;color:var(--muted)}
+  .steps{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+  .step{padding:6px 10px;border-radius:999px;background:rgba(255,255,255,0.03);color:var(--muted);font-size:13px}
+  .step.active{background:linear-gradient(90deg,var(--accent),#60a5fa);color:#032033;font-weight:700}
+  form fieldset{border:0;padding:0;margin:0}
+  .card{background:rgba(255,255,255,0.02);padding:18px;border-radius:10px}
+  .row{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+  .field{flex:1 1 220px;display:flex;flex-direction:column}
+  label{font-size:13px;margin-bottom:6px;color:#bcd4e6}
+  input[type="text"], input[type="date"], select, textarea{padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:#eaf6ff;outline:none}
+  .hint{font-size:12px;color:var(--muted);margin-top:6px}
+  .err{color:var(--err);font-size:13px;margin-top:6px}
+  .controls{display:flex;justify-content:space-between;align-items:center;margin-top:16px}
+  .btn{padding:8px 14px;border-radius:8px;border:0;cursor:pointer;font-weight:600}
+  .btn.primary{background:var(--accent);color:#04202a}
+  .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.04);color:#cfeefb}
+  .review{background:rgba(255,255,255,0.01);padding:12px;border-radius:8px}
+  .pair{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed rgba(255,255,255,0.02)}
+  .pair:last-child{border-bottom:0}
+  .success{border-left:4px solid var(--ok);padding:10px;margin-top:12px;background:rgba(16,185,129,0.06);color:#bff1dd;border-radius:6px}
+  .error-summary{border-left:4px solid var(--err);padding:10px;margin-top:12px;background:rgba(239,68,68,0.06);color:#ffd8d8;border-radius:6px}
+  @media(max-width:560px){.row{flex-direction:column}.field{flex:1 1 auto}}
+</style>
+</head>
+<body>
+  <div class="container" role="main">
+    <h1>Inscription — vérifie étape par étape</h1>
+    <p class="lead">Valide chaque étape (nom/prénom puis date de naissance) pour afficher les champs suivants. On calcule la majorité automatiquement. Continue comme ça — tu es proche du but !</p>
+
+    <div class="steps" aria-hidden="false">
+      <div class="step" id="s-1">Étape 1 : Identité</div>
+      <div class="step" id="s-2">Étape 2 : Date de naissance</div>
+      <div class="step" id="s-3">Identité documentaire</div>
+      <div class="step" id="s-4">Infos parentales</div>
+      <div class="step" id="s-5">Récapitulatif</div>
+    </div>
+
+    <form id="multiForm" class="card" novalidate>
+      <!-- Step 1 -->
+      <fieldset data-step="1">
+        <div class="row">
+          <div class="field">
+            <label for="nom">Nom <span style="color:var(--err)">*</span></label>
+            <input id="nom" name="nom" type="text" autocomplete="family-name" required />
+            <div class="err" id="err-nom" aria-live="polite"></div>
+          </div>
+          <div class="field">
+            <label for="prenom">Prénom <span style="color:var(--err)">*</span></label>
+            <input id="prenom" name="prenom" type="text" autocomplete="given-name" required />
+            <div class="err" id="err-prenom" aria-live="polite"></div>
+          </div>
+        </div>
+        <div class="controls">
+          <div></div>
+          <div>
+            <button type="button" class="btn primary" id="toStep2">Suivant ➜</button>
+          </div>
+        </div>
+      </fieldset>
+
+      <!-- Step 2 -->
+      <fieldset data-step="2" style="display:none">
+        <div class="row">
+          <div class="field">
+            <label for="dob">Date de naissance <span style="color:var(--err)">*</span></label>
+            <input id="dob" name="dob" type="date" required />
+            <div class="hint">Format : yyyy-mm-jj</div>
+            <div class="err" id="err-dob" aria-live="polite"></div>
+          </div>
+          <div class="field">
+            <label>Âge calculé</label>
+            <input id="age" type="text" readonly placeholder="—" />
+            <div class="hint" id="minor-msg"></div>
+          </div>
+        </div>
+        <div class="controls">
+          <button type="button" class="btn ghost" id="backTo1">◀ Retour</button>
+          <button type="button" class="btn primary" id="toStep3">Suivant ➜</button>
+        </div>
+      </fieldset>
+
+      <!-- Step 3: conditional -->
+      <fieldset data-step="3" style="display:none">
+        <div id="doc-majeur" style="display:none">
+          <h3 style="margin-top:0">Informations (Majeur)</h3>
+          <div class="row">
+            <div class="field">
+              <label for="cin_num">Numéro CIN <span style="color:var(--err)">*</span></label>
+              <input id="cin_num" name="cin_num" type="text" />
+              <div class="err" id="err-cin"></div>
+            </div>
+            <div class="field">
+              <label for="cin_date">Date délivrance CIN <span style="color:var(--err)">*</span></label>
+              <input id="cin_date" name="cin_date" type="date" />
+              <div class="err" id="err-cin-date"></div>
+            </div>
+            <div class="field">
+              <label for="cin_lieu">Lieu délivrance CIN <span style="color:var(--err)">*</span></label>
+              <input id="cin_lieu" name="cin_lieu" type="text" />
+              <div class="err" id="err-cin-lieu"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="doc-mineur" style="display:none">
+          <h3 style="margin-top:0">Informations (Mineur — copie)</h3>
+          <div class="row">
+            <div class="field">
+              <label for="copie_num">Numéro copie</label>
+              <input id="copie_num" name="copie_num" type="text" />
+              <div class="err" id="err-copie"></div>
+            </div>
+            <div class="field">
+              <label for="copie_date">Date délivrance copie</label>
+              <input id="copie_date" name="copie_date" type="date" />
+              <div class="err" id="err-copie-date"></div>
+            </div>
+            <div class="field">
+              <label for="copie_lieu">Lieu délivrance copie</label>
+              <input id="copie_lieu" name="copie_lieu" type="text" />
+              <div class="err" id="err-copie-lieu"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls">
+          <button type="button" class="btn ghost" id="backTo2">◀ Retour</button>
+          <button type="button" class="btn primary" id="toStep4">Suivant ➜</button>
+        </div>
+      </fieldset>
+
+      <!-- Step 4: parent info -->
+      <fieldset data-step="4" style="display:none">
+        <div class="row">
+          <div class="field">
+            <label for="parent_nom">Nom du parent / tuteur <span style="color:var(--err)">*</span></label>
+            <input id="parent_nom" name="parent_nom" type="text" />
+            <div class="err" id="err-parent-nom"></div>
+          </div>
+          <div class="field">
+            <label for="parent_tel">Téléphone du parent</label>
+            <input id="parent_tel" name="parent_tel" type="text" placeholder="+261..." />
+            <div class="err" id="err-parent-tel"></div>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="adresse">Adresse (optionnel)</label>
+            <input id="adresse" name="adresse" type="text" />
+            <div class="hint">Rien de spécial — utile pour contact</div>
+          </div>
+          <div class="field">
+            <label for="note">Remarques (optionnel)</label>
+            <textarea id="note" name="note" rows="3"></textarea>
+          </div>
+        </div>
+
+        <div class="controls">
+          <button type="button" class="btn ghost" id="backTo3">◀ Retour</button>
+          <button type="button" class="btn primary" id="toStep5">Voir récap ➜</button>
+        </div>
+      </fieldset>
+
+      <!-- Step 5: recap -->
+      <fieldset data-step="5" style="display:none">
+        <h3>Récapitulatif — vérifie tout</h3>
+        <div id="summary" class="review" aria-live="polite"></div>
+
+        <div class="controls">
+          <button type="button" class="btn ghost" id="backTo4">◀ Retour</button>
+          <button type="submit" class="btn primary" id="finalSubmit">Valider l'inscription</button>
+        </div>
+
+        <div id="submitMsg" aria-live="polite"></div>
+      </fieldset>
+    </form>
+  </div>
+
+<script>
+/* Helper utilities */
+const qs = sel => document.querySelector(sel);
+const qsa = sel => Array.from(document.querySelectorAll(sel));
+
+const steps = [1,2,3,4,5];
+let currentStep = 1;
+const setActiveStepUI = (n) => {
+  steps.forEach(s => {
+    const el = qs('#s-' + s);
+    if(!el) return;
+    el.classList.toggle('active', s === n);
+  });
+  qsa('form fieldset').forEach(fs => {
+    fs.style.display = Number(fs.getAttribute('data-step')) === n ? '' : 'none';
+  });
+  currentStep = n;
+}
+
+/* Basic validators */
+const isValidName = v => typeof v === 'string' && v.trim().length >= 2 && /^[A-Za-zÀ-ÖØ-öø-ÿ' -]+$/.test(v.trim());
+const isNonEmpty = v => (v||'').toString().trim().length > 0;
+const isValidPhone = v => v.trim()==='' || /^\+?[0-9\s\-]{6,20}$/.test(v.trim());
+
+/* Step 1 -> Step 2 */
+qs('#toStep2').addEventListener('click', () => {
+  const nom = qs('#nom').value || '';
+  const prenom = qs('#prenom').value || '';
+  let ok = true;
+  qs('#err-nom').textContent = '';
+  qs('#err-prenom').textContent = '';
+
+  if(!isValidName(nom)){ qs('#err-nom').textContent = 'Nom invalide (au moins 2 lettres).'; ok = false; }
+  if(!isValidName(prenom)){ qs('#err-prenom').textContent = 'Prénom invalide (au moins 2 lettres).'; ok = false; }
+
+  if(ok){
+    setActiveStepUI(2);
+  } else {
+    // show small summary error
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
+});
+
+qs('#backTo1').addEventListener('click', ()=> setActiveStepUI(1));
+
+/* DOB logic */
+function calcAge(dobStr){
+  if(!dobStr) return null;
+  const dob = new Date(dobStr);
+  if(isNaN(dob)) return null;
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const m = today.getMonth() - dob.getMonth();
+  if(m < 0 || (m === 0 && today.getDate() < dob.getDate())) age--;
+  return age;
+}
+
+qs('#dob').addEventListener('change', (e) => {
+  const dob = e.target.value;
+  const age = calcAge(dob);
+  qs('#err-dob').textContent = '';
+  qs('#age').value = age === null ? '—' : age + ' ans';
+  qs('#minor-msg').textContent = '';
+  if(age === null){ qs('#err-dob').textContent = 'Date invalide.'; return; }
+  if(age < 0){ qs('#err-dob').textContent = 'Date de naissance dans le futur ?'; return; }
+  if(age < 18){
+    qs('#minor-msg').textContent = "La personne est mineure (moins de 18 ans). Les champs 'copie' seront affichés.";
+  } else {
+    qs('#minor-msg').textContent = "La personne est majeure (18 ans ou plus). Les champs CIN seront affichés.";
+  }
+});
+
+/* Step 2 -> Step 3 */
+qs('#toStep3').addEventListener('click', () => {
+  const dob = qs('#dob').value;
+  const age = calcAge(dob);
+  qs('#err-dob').textContent = '';
+  if(!dob){ qs('#err-dob').textContent = 'La date de naissance est requise.'; return; }
+  if(age === null){ qs('#err-dob').textContent = 'Date invalide.'; return; }
+  if(age < 0){ qs('#err-dob').textContent = 'Date de naissance dans le futur ?'; return; }
+
+  // show conditional sections
+  if(age >= 18){
+    qs('#doc-majeur').style.display = '';
+    qs('#doc-mineur').style.display = 'none';
+  } else {
+    qs('#doc-majeur').style.display = 'none';
+    qs('#doc-mineur').style.display = '';
+  }
+
+  setActiveStepUI(3);
+});
+
+qs('#backTo2').addEventListener('click', ()=> setActiveStepUI(2));
+
+/* Step 3 -> Step 4 */
+qs('#toStep4').addEventListener('click', () => {
+  const dob = qs('#dob').value;
+  const age = calcAge(dob);
+  // clear errors
+  ['err-cin','err-cin-date','err-cin-lieu','err-copie','err-copie-date','err-copie-lieu'].forEach(id => qs('#'+id).textContent='');
+
+  if(age >= 18){
+    // require CIN fields
+    const num = qs('#cin_num').value.trim();
+    const date = qs('#cin_date').value;
+    const lieu = qs('#cin_lieu').value.trim();
+    let ok = true;
+    if(!isNonEmpty(num)){ qs('#err-cin').textContent = 'Numéro CIN requis.'; ok=false; }
+    if(!date){ qs('#err-cin-date').textContent = 'Date délivrance requise.'; ok=false; }
+    if(!isNonEmpty(lieu)){ qs('#err-cin-lieu').textContent = 'Lieu requis.'; ok=false; }
+    if(!ok) return setActiveStepUI(3);
+  } else {
+    // require copie fields (we'll be more permissive)
+    const num = qs('#copie_num').value.trim();
+    const date = qs('#copie_date').value;
+    const lieu = qs('#copie_lieu').value.trim();
+    // optional but give warning if empty — still allow progression
+    if(!num || !date || !lieu){
+      // show non-blocking message but allow moving on
+      const w = confirm("Certaines informations pour le représentant (copie) sont vides. Voulez-vous continuer ? (Vous pourrez les compléter après)");
+      if(!w) return;
+    }
+  }
+
+  setActiveStepUI(4);
+});
+
+qs('#backTo3').addEventListener('click', ()=> setActiveStepUI(3));
+
+/* Step 4 -> Step 5 (summary build) */
+qs('#toStep5').addEventListener('click', () => {
+  // validate minimal parent name
+  qs('#err-parent-nom').textContent = '';
+  const parentName = qs('#parent_nom').value.trim();
+  const parentTel = qs('#parent_tel').value.trim();
+
+  if(!isValidName(parentName)){
+    qs('#err-parent-nom').textContent = 'Nom du parent/tuteur requis (au moins 2 lettres).';
+    return;
+  }
+  if(!isValidPhone(parentTel)){
+    qs('#err-parent-tel').textContent = 'Téléphone invalide.';
+    return;
+  }
+
+  buildSummary();
+  setActiveStepUI(5);
+});
+
+qs('#backTo4').addEventListener('click', ()=> setActiveStepUI(4));
+
+/* Build recap */
+function buildSummary(){
+  const data = {
+    nom: qs('#nom').value.trim(),
+    prenom: qs('#prenom').value.trim(),
+    dob: qs('#dob').value,
+    age: qs('#age').value,
+    isMajeur: calcAge(qs('#dob').value) >= 18,
+    cin_num: qs('#cin_num').value.trim(),
+    cin_date: qs('#cin_date').value,
+    cin_lieu: qs('#cin_lieu').value.trim(),
+    copie_num: qs('#copie_num').value.trim(),
+    copie_date: qs('#copie_date').value,
+    copie_lieu: qs('#copie_lieu').value.trim(),
+    parent_nom: qs('#parent_nom').value.trim(),
+    parent_tel: qs('#parent_tel').value.trim(),
+    adresse: qs('#adresse').value.trim(),
+    note: qs('#note').value.trim()
+  };
+
+  const s = qs('#summary');
+  s.innerHTML = '';
+  const add = (k, v) => {
+    const div = document.createElement('div');
+    div.className = 'pair';
+    div.innerHTML = `<div style="color:var(--muted)">${k}</div><div style="font-weight:700">${v || '—'}</div>`;
+    s.appendChild(div);
+  };
+
+  add('Nom', data.nom);
+  add('Prénom', data.prenom);
+  add('Date de naissance', data.dob || '—');
+  add('Âge', data.age || '—');
+  add('Statut', data.isMajeur ? 'Majeur' : 'Mineur');
+
+  if(data.isMajeur){
+    add('Numéro CIN', data.cin_num);
+    add('Date délivrance CIN', data.cin_date);
+    add('Lieu délivrance CIN', data.cin_lieu);
+  } else {
+    add('Numéro copie', data.copie_num);
+    add('Date délivrance copie', data.copie_date);
+    add('Lieu délivrance copie', data.copie_lieu);
+  }
+
+  add('Nom du parent/tuteur', data.parent_nom);
+  add('Téléphone du parent', data.parent_tel);
+  add('Adresse', data.adresse);
+  add('Remarques', data.note);
+}
+
+/* Final submit */
+qs('#multiForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  // simple final validation: recheck required fields
+  const errors = [];
+  if(!isValidName(qs('#nom').value)) errors.push('Nom invalide.');
+  if(!isValidName(qs('#prenom').value)) errors.push('Prénom invalide.');
+  if(!qs('#dob').value) errors.push('Date de naissance manquante.');
+
+  const age = calcAge(qs('#dob').value);
+  if(age === null || age < 0) errors.push('Date de naissance invalide.');
+
+  if(age >= 18){
+    if(!qs('#cin_num').value.trim()) errors.push('Numéro CIN manquant.');
+    if(!qs('#cin_date').value) errors.push('Date délivrance CIN manquante.');
+    if(!qs('#cin_lieu').value.trim()) errors.push('Lieu délivrance CIN manquant.');
+  } else {
+    // non-blocking, but suggest filling
+  }
+
+  if(!isValidName(qs('#parent_nom').value)) errors.push('Nom du parent/tuteur invalide.');
+
+  const msgDiv = qs('#submitMsg');
+  msgDiv.innerHTML = '';
+  if(errors.length){
+    const errBox = document.createElement('div');
+    errBox.className = 'error-summary';
+    errBox.innerHTML = '<strong>Erreurs :</strong><ul style="margin:8px 0 0;padding-left:18px">' + errors.map(x => `<li>${x}</li>`).join('') + '</ul>';
+    msgDiv.appendChild(errBox);
+    setActiveStepUI(5);
+    return;
+  }
+
+  // simulate success (here tu peux appeler une API)
+  const okBox = document.createElement('div');
+  okBox.className = 'success';
+  okBox.innerHTML = '<strong>Succès :</strong> L\'inscription a été validée localement. (Ici tu peux envoyer les données au serveur via fetch.)';
+  msgDiv.appendChild(okBox);
+
+  // Optionnel : console log des données
+  console.log('Données envoyées (simulées) :', {
+    nom: qs('#nom').value.trim(),
+    prenom: qs('#prenom').value.trim(),
+    dob: qs('#dob').value,
+    age: age,
+    cin_num: qs('#cin_num').value.trim(),
+    cin_date: qs('#cin_date').value,
+    cin_lieu: qs('#cin_lieu').value.trim(),
+    copie_num: qs('#copie_num').value.trim(),
+    parent_nom: qs('#parent_nom').value.trim(),
+    parent_tel: qs('#parent_tel').value.trim(),
+    adresse: qs('#adresse').value.trim(),
+    note: qs('#note').value.trim()
+  });
+
+  // disabled submit to prevent double submit
+  qs('#finalSubmit').disabled = true;
+  qs('#finalSubmit').textContent = 'Envoyé ✓';
+});
+
+/* Initialize UI */
+setActiveStepUI(1);
+
+/* Small UX: pressing Enter in fields should not submit prematurely */
+qsa('input').forEach(i => {
+  i.addEventListener('keydown', (ev) => {
+    if(ev.key === 'Enter'){
+      ev.preventDefault();
+    }
+  });
+});
+</script>
+</body>
+</html>
